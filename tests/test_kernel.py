@@ -26,7 +26,9 @@ def test_series_enclosures_contain_the_true_values():
     for fn, true, xs in cases:
         for x in xs:
             iv = fn(Iv(x))
-            assert float(iv.lo) <= true(x) <= float(iv.hi), (fn.__name__, x, iv, true(x))
+            v = true(x)
+            tol = 4 * math.ulp(v)  # the float reference is itself rounded
+            assert float(iv.lo) - tol <= v <= float(iv.hi) + tol, (fn.__name__, x, iv, v)
 
 
 def test_gelu_enclosure_contains_the_true_value():
