@@ -139,7 +139,7 @@ def kernel_nodes(e, out=None):
     return out
 
 
-def best_kernel(name, arg_range, target, max_deg=32, nsub=64):
+def best_kernel(name, arg_range, target, max_deg=32, nsub=64, strict=False):
     """Smallest degree whose CERTIFIED error beats the target: (deg, coeffs, bound).
 
     Lawson proposes degrees on a grid (cheap); only the plausible degree is
@@ -147,6 +147,7 @@ def best_kernel(name, arg_range, target, max_deg=32, nsub=64):
     A kernel with a known power series is certified through its Bernstein
     hull (tight); the others through plain interval subdivision (rigorous,
     but loose on wide ranges with large alternating coefficients).
+    If ``strict=True``, raises ``ValueError`` when ``max_deg`` cannot meet ``target``.
     """
     f = FLOAT[name]
     ref = REF[name]
@@ -172,10 +173,16 @@ def best_kernel(name, arg_range, target, max_deg=32, nsub=64):
             best = (deg, [Fraction(v) for v in c], bound)
         if bound <= target:
             break
+    if strict and best[2] > target:
+        raise ValueError(
+            f"kernel {name!r} on [{float(a):.3g}, {float(b):.3g}] failed to meet "
+            f"target {float(target):.3e} within max_deg={max_deg}: "
+            f"best certified bound={float(best[2]):.3e} (deg={best[0]})"
+        )
     return best
 
 
-def compile_expr(e, x_range, target=1e-9, nsub=64):
+def compile_expr(e, x_range, target=1e-9, nsub=64, strict=False):
     """Range analysis, per-kernel minimax, bytecode.
 
     Returns (prog, kernels, bound): kernels lists (name, degree, certified
@@ -224,7 +231,9 @@ def compile_expr(e, x_range, target=1e-9, nsub=64):
         if isinstance(node, Call):
             emit(node.arg)
             prog.append(("SAVE",))
-            deg, coeffs, bound = best_kernel(node.name, rng(node.arg), local, nsub=nsub)
+            deg, coeffs, bound = best_kernel(
+                node.name, rng(node.arg), local, nsub=nsub, strict=strict
+            )
             prog.extend(horner_prog(coeffs, load=("LOAD",)))
             kernels.append((node.name, deg, bound))
             return bound

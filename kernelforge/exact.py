@@ -31,6 +31,10 @@ def exact_sum(values):
 
 
 def exact_dot(a, b):
+    a = list(a)
+    b = list(b)
+    if len(a) != len(b):
+        raise ValueError(f"exact_dot length mismatch: {len(a)} != {len(b)}")
     buckets = {}
     for x, y in zip(a, b):
         mx, ex = split(x)

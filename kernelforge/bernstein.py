@@ -60,14 +60,34 @@ def hull(coeffs, rem, u, v, nextra=16):
 
 def _exp_series(rmax, n):
     """exp = sum_{k<=n} x^k/k! + R over |x| <= rmax."""
-    tail = Fraction(rmax) ** (n + 1) / factorial(n + 1)
-    q = Fraction(rmax) / (n + 2)
-    tail = tail / (1 - q) if q < 1 else tail * 2
+    rmax = Fraction(rmax)
+    if rmax < 0:
+        raise ValueError(f"rmax must be >= 0, got {rmax}")
+    if n < 0:
+        raise ValueError(f"n must be >= 0, got {n}")
+    q = rmax / (n + 2)
+    if q >= 1:
+        raise ValueError(
+            f"_exp_series precondition violated: rmax/(n+2)={float(q):.3g} >= 1 "
+            f"(rmax={float(rmax):.3g}, n={n})"
+        )
+    tail = rmax ** (n + 1) / factorial(n + 1)
+    tail = tail / (1 - q)
     return [Fraction(1, factorial(k)) for k in range(n + 1)], Iv(-tail, tail)
 
 
 def _erf_series(rmax, n):
     """erf = (2/sqrt(pi)) sum_{k<=n} (-1)^k x^(2k+1)/(k!(2k+1)) + R over |x| <= rmax."""
+    rmax = Fraction(rmax)
+    if rmax < 0:
+        raise ValueError(f"rmax must be >= 0, got {rmax}")
+    if n < 0:
+        raise ValueError(f"n must be >= 0, got {n}")
+    if rmax * rmax >= n + 2:
+        raise ValueError(
+            f"_erf_series precondition violated: alternating terms not guaranteed "
+            f"decreasing (rmax^2={float(rmax*rmax):.3g} >= n+2={n+2})"
+        )
     c = _two_over_sqrt_pi()
     cmid, delta = (c.lo + c.hi) / 2, (c.hi - c.lo) / 2
     coeffs = [Fraction(0)] * (2 * n + 2)
@@ -75,17 +95,27 @@ def _erf_series(rmax, n):
     for k in range(n + 1):
         sk = Fraction((-1) ** k, factorial(k) * (2 * k + 1))
         coeffs[2 * k + 1] = cmid * sk
-        mass += abs(sk) * Fraction(rmax) ** (2 * k + 1)
-    last = abs(Fraction(1, factorial(n + 1) * (2 * n + 3))) * Fraction(rmax) ** (2 * n + 3)
+        mass += abs(sk) * rmax ** (2 * k + 1)
+    last = abs(Fraction(1, factorial(n + 1) * (2 * n + 3))) * rmax ** (2 * n + 3)
     tail = c.hi * last + delta * mass
     return coeffs, Iv(-tail, tail)
 
 
 SERIES = {"exp": _exp_series, "erf": _erf_series}
 
+MAX_SERIES_TERMS = 4096
 
-def _terms_for(rmax):
-    return int(rmax) + 24 if rmax >= 0 else 24
+
+def _terms_for(rmax, max_terms=MAX_SERIES_TERMS):
+    rmax = Fraction(rmax)
+    if rmax < 0:
+        raise ValueError(f"rmax must be >= 0, got {rmax}")
+    n = max(24, int(rmax * rmax) + 24)
+    if n > max_terms:
+        raise ValueError(
+            f"series degree budget exceeded: rmax={float(rmax):.3g} requires n={n} > {max_terms}"
+        )
+    return n
 
 
 def certify_series(name, poly, a, b, nsub=32, nextra=16):
