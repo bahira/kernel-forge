@@ -49,6 +49,19 @@ python demo.py
 | **`KILO-PDF` (`M5`, PR #1 `7327ea9`)** | Minimal PDF **`1 134 B`** (`Type 4 = 299 B`) | `0 /JS`, `0 /Image`, stack `<= 100`; 1D `max_diff = 4.523e-10`; 2D `64×64 max_err = 0`, **`PSNR = ∞ dB`** |
 | **Hardening & Tests** | **`20/20 pytest PASS`** | `_terms_for(rmax) = max(24, int(rmax*rmax)+24)`, `strict=True`, `exact_dot` length guard |
 
+## S1 `VAEKTOR-CERTIFIED` (`kernelforge/se3_cert.py`, `2026-12-21`)
+
+Exact `Fraction` Bernstein convex-hull certificates for [`Vaektor`](https://github.com/bahira/Vaektor)'s small-angle SE(3) scalar functions plus a **`1 152 B`** `/ShadingType 1` + `/FunctionType 4` SO(3) manifold shader (`274 B` stream, `0 /JS`, `0 /Image`, `64×64 max_err = 0.0`, **`PSNR = ∞ dB`**):
+
+| Function @ `[0, theta_max]` | Deg | Bernstein Bound | Total Exact Bound |
+| :--- | ---: | ---: | ---: |
+| `sinc_half` `[0, 0.01]` / `[0, 0.5]` | 2 / 4 | `5.208e-12` / `4.840e-08` | `5.208e-12` / `4.840e-08` |
+| `se3_B` `[0, 0.01]` / `[0, 0.5]` | 2 / 4 | `1.389e-11` / `3.864e-07` | `1.389e-11` / `3.865e-07` |
+| `se3_C` `[0, 0.01]` / `[0, 0.5]` | 2 / 4 | `1.984e-12` / `4.296e-08` | `1.984e-12` / `4.296e-08` |
+| `inv_j_coef` `[0, 0.01]` / `[0, 0.5]` | 2 / 4 | `3.307e-13` / `1.300e-08` | `3.307e-13` / `1.300e-08` |
+
+Tests: **`22/22 pytest PASS`** (including 50-digit `Decimal` reference to avoid float64 cancellation on `(1-cos t)/t²`).
+
 ## KILO-PDF (`M5`)
 
 `KILO-PDF` emits self-contained PostScript Type 4 calculator functions directly into `/ShadingType 1` PDFs — executable as pure mathematical shaders with **zero JavaScript** and **zero embedded raster images**. Explore the live simulated `<canvas>` shader renderer at **[bahira.github.io/kernel-forge](https://bahira.github.io/kernel-forge/)**.
