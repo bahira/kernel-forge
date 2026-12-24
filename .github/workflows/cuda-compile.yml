@@ -1,0 +1,49 @@
+name: CUDA Compile (DGX Spark)
+
+on:
+  push:
+    paths:
+      - 'kernelforge/__init__.py'
+      - 'kernelforge/cuda_export.py'
+      - 'kernelforge/lean4_export.py'
+      - 'kernelforge/bernstein.py'
+      - 'kernelforge/interval.py'
+      - 'cuda/dgx_spark_bench.sh'
+      - '.github/workflows/cuda-compile.yml'
+  pull_request:
+    paths:
+      - 'kernelforge/__init__.py'
+      - 'kernelforge/cuda_export.py'
+      - 'kernelforge/lean4_export.py'
+      - 'kernelforge/bernstein.py'
+      - 'kernelforge/interval.py'
+      - 'cuda/dgx_spark_bench.sh'
+      - '.github/workflows/cuda-compile.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nvcc-multiarch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Synthesize certified CUDA kernel and compile with nvcc (sm_80 / sm_90 / PTX compute_90)
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w nvidia/cuda:12.4.0-devel-ubuntu22.04 bash -c "
+            set -e
+            apt-get update -qq && apt-get install -y -qq python3 >/dev/null
+            python3 -m kernelforge.cuda_export --out /tmp/kf_cert_xib4_gelu.cu --lean-out /tmp/kf_cert_xib4_gelu.lean
+            nvcc --version
+            nvcc -O3 -std=c++17 \
+              -gencode arch=compute_80,code=sm_80 \
+              -gencode arch=compute_90,code=sm_90 \
+              -gencode arch=compute_90,code=compute_90 \
+              --ptxas-options=-v \
+              -Xcompiler -Wall,-Wextra \
+              /tmp/kf_cert_xib4_gelu.cu -o /tmp/kf_cert_xib4_gelu
+            ls -lh /tmp/kf_cert_xib4_gelu /tmp/kf_cert_xib4_gelu.cu /tmp/kf_cert_xib4_gelu.lean
+          "

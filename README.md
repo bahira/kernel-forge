@@ -97,6 +97,17 @@ Tests: **`22/22 pytest PASS`** (including 50-digit `Decimal` reference to avoid 
 | **[`bahira/xeno-kernel`](https://github.com/bahira/xeno-kernel)** | Bare-metal UEFI x86-64 microkernel decoding `XENO` containers (`xeno_core.h`) + `XENO-BARE-BRAIN` (`B11`+`B12`) | **[bahira.github.io/xeno-kernel](https://bahira.github.io/xeno-kernel/)** |
 
 
+## DGX Spark CUDA (`KERNELFORGE-LEAN4-TO-SASS` on `GB10 sm_121`)
+
+Exact-rational Lean 4 Bernstein hull proof → zero-dependency certified CUDA C++17 synthesizer (`kernelforge/cuda_export.py`): emits embedded `SHA-256` proof bindings, outward-rounded hull bounds, FMA-only Horner `__host__ __device__ float kf_cert_<name>(float t)`, and a `16M`-point GPU enclosure + CPU-parity check. Pure stdlib Python (no `numpy` required for `lean4_export`/`cuda_export`).
+
+```bash
+python3 -m kernelforge.cuda_export --out /tmp/kf_cert.cu --lean-out /tmp/kf_cert.lean
+bash cuda/dgx_spark_bench.sh
+```
+
+CI synthesizes and compiles with real `nvcc` (`nvidia/cuda:12.4.0-devel-ubuntu22.04`) across `sm_80`, `sm_90`, and PTX `compute_90` (`.github/workflows/cuda-compile.yml`).
+
 ## License
 
 MIT. Inspired by the SPEAR / SpearVM / XENO lineage (clean-room implementation, zero `MITNC-1.0` code copied).
