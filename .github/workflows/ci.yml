@@ -13,3 +13,62 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install .[test]
       - run: python -m pytest -q
+
+  lean4-verify:
+    name: Lean 4 kernel check (v4.16.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install elan and Lean 4 v4.16.0
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.16.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Install kernel-forge
+        run: pip install .
+      - name: Generate and type-check Bernstein hull certificates with Lean 4
+        run: |
+          python - <<'PY'
+          from fractions import Fraction
+          from pathlib import Path
+          import re
+          from kernelforge import emit_bernstein_lean4, verify_certificate_integrity
+          from kernelforge.bernstein import _exp_series
+          from kernelforge.interval import Iv
+
+          out = Path("/tmp/lean_certs")
+          out.mkdir(parents=True, exist_ok=True)
+
+          # 1. exp_taylor_8 on [-1/2, 1/2]
+          coeffs1, rem1 = _exp_series(Fraction(1, 2), 8)
+          src1, cert1 = emit_bernstein_lean4("exp_taylor_8", coeffs1, rem1, Fraction(-1, 2), Fraction(1, 2), nextra=16)
+
+          # 2. Cubic KAN segment on [1/4, 3/4]
+          coeffs2 = [Fraction(1, 5), Fraction(-2, 3), Fraction(7, 11), Fraction(-1, 13)]
+          rem2 = Iv(Fraction(-3, 10**6), Fraction(5, 10**6))
+          src2, cert2 = emit_bernstein_lean4("kan_cubic_seg0", coeffs2, rem2, Fraction(1, 4), Fraction(3, 4), nextra=12)
+
+          # 3. Zero-degree remainder enclosure (exp_series_rem_deg7)
+          rem3 = Iv(Fraction(-1, 9748480), Fraction(1, 9748480))
+          src3, cert3 = emit_bernstein_lean4("exp_series_rem_deg7", [Fraction(0)], rem3, Fraction(-1, 2), Fraction(1, 2), nextra=8)
+
+          for name, src, cert in [
+              ("exp_taylor_8", src1, cert1),
+              ("kan_cubic_seg0", src2, cert2),
+              ("exp_series_rem_deg7", src3, cert3),
+          ]:
+              assert verify_certificate_integrity(src, cert), f"Integrity check failed for {name}"
+              assert not re.search(r"\b(sorry|axiom|admit)\b", src), f"Forbidden token in {name}"
+              p = out / f"{name}.lean"
+              p.write_text(src, encoding="utf-8")
+              print(f"Generated {p} ({len(src)} B, sha256={cert['lean4_sha256'][:16]}...)")
+          PY
+          for f in /tmp/lean_certs/*.lean; do
+            echo "Type-checking $f with $(lean --version)..."
+            lean "$f"
+            echo "[LEAN4 KERNEL PASS] $f"
+          done
+
