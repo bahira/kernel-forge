@@ -101,16 +101,117 @@ def _erf_series(rmax, n):
     return coeffs, Iv(-tail, tail)
 
 
-SERIES = {"exp": _exp_series, "erf": _erf_series}
+def _log1p_series(rmax, n):
+    """ln(1+x) = sum_{k=1..n} (-1)^(k-1) x^k / k + R over |x| <= rmax < 1."""
+    rmax = Fraction(rmax)
+    if rmax < 0 or rmax >= 1:
+        raise ValueError(f"_log1p_series requires 0 <= rmax < 1, got {float(rmax):.4g}")
+    coeffs = [Fraction(0)] * (n + 1)
+    for k in range(1, n + 1):
+        coeffs[k] = Fraction((-1) ** (k - 1), k)
+    tail = (rmax ** (n + 1)) / (Fraction(n + 1) * (Fraction(1) - rmax))
+    return coeffs, Iv(-tail, tail)
+
+
+def _sqrt1p_series(rmax, n):
+    """sqrt(1+x) = sum_{k=0..n} binom(1/2, k) x^k + R over |x| <= rmax < 1."""
+    rmax = Fraction(rmax)
+    if rmax < 0 or rmax >= 1:
+        raise ValueError(f"_sqrt1p_series requires 0 <= rmax < 1, got {float(rmax):.4g}")
+    coeffs = [Fraction(1)]
+    c = Fraction(1)
+    for k in range(1, n + 1):
+        c = c * (Fraction(1, 2) - Fraction(k - 1)) / Fraction(k)
+        coeffs.append(c)
+    c_next = abs(c * (Fraction(1, 2) - Fraction(n)) / Fraction(n + 1))
+    tail = c_next * (rmax ** (n + 1)) / (Fraction(1) - rmax)
+    return coeffs, Iv(-tail, tail)
+
+
+def _bernoulli_even(max_k):
+    """Exact Bernoulli numbers B_0, B_2, ..., B_{2*max_k} via Akiyama-Tanigawa."""
+    m = 2 * max_k
+    A = [Fraction(0)] * (m + 1)
+    B = [Fraction(0)] * (m + 1)
+    for i in range(m + 1):
+        A[i] = Fraction(1, i + 1)
+        for j in range(i, 0, -1):
+            A[j - 1] = j * (A[j - 1] - A[j])
+        B[i] = A[0]
+    return [B[2 * k] for k in range(max_k + 1)]
+
+
+def _tanh_series(rmax, n):
+    """tanh(x) = sum_{k=1..m} 2^(2k)(2^(2k)-1) B_{2k} / (2k)! x^(2k-1) + R, |x| <= rmax < pi/2."""
+    from .interval import PI
+    rmax = Fraction(rmax)
+    pi_lo = PI[0]
+    if rmax < 0 or 2 * rmax >= pi_lo:
+        raise ValueError(f"_tanh_series requires 0 <= rmax < pi/2, got {float(rmax):.4g}")
+    m = max(1, (n + 1) // 2)
+    B_even = _bernoulli_even(m)
+    coeffs = [Fraction(0)] * (2 * m)
+    for k in range(1, m + 1):
+        p2 = 4 ** k
+        coeffs[2 * k - 1] = Fraction(p2 * (p2 - 1), factorial(2 * k)) * B_even[k]
+    # Exact majorant: |a_{2k-1}| <= (4/3) * (2/pi)^(2k-2) via zeta(2k) <= pi^2/6.
+    rho = (Fraction(2) * rmax) / pi_lo
+    rho2 = rho * rho
+    tail = Fraction(4, 3) * (rmax ** (2 * m + 1)) * ((Fraction(2) / pi_lo) ** (2 * m)) / (Fraction(1) - rho2)
+    return coeffs, Iv(-tail, tail)
+
+
+def _gelu_series(rmax, n):
+    """GELU(x) = 0.5 * x * (1 + erf(x / sqrt(2))) with rigorous 1/sqrt(2) interval."""
+    from .interval import sqrt_frac
+    rmax = Fraction(rmax)
+    if rmax < 0:
+        raise ValueError(f"_gelu_series requires rmax >= 0, got {rmax}")
+    inv_lo, inv_hi = sqrt_frac(Fraction(1, 2))
+    inv_mid = (inv_lo + inv_hi) / 2
+    inv_rad = (inv_hi - inv_lo) / 2
+    scaled_r = rmax * inv_hi
+    eff_n = max(n, int(scaled_r * scaled_r) + 24)
+    if eff_n > MAX_SERIES_TERMS:
+        raise ValueError(f"gelu series degree exceeded: {eff_n}")
+    ec, erem = _erf_series(scaled_r, eff_n)
+    coeffs = [Fraction(0)] * (len(ec) + 1)
+    coeffs[1] = Fraction(1, 2)
+    mass = Fraction(0)
+    inv_pow = Fraction(1)
+    for j, cj in enumerate(ec):
+        if j > 0:
+            inv_pow *= inv_mid
+        if cj != 0:
+            coeffs[j + 1] += Fraction(1, 2) * cj * inv_pow
+            mass += abs(cj) * (rmax ** j) * (inv_hi ** max(0, j - 1)) * j * inv_rad
+    tail = Fraction(1, 2) * rmax * (erem.mag() + mass)
+    return coeffs, Iv(-tail, tail)
+
+
+SERIES = {
+    "exp": _exp_series,
+    "erf": _erf_series,
+    "log1p": _log1p_series,
+    "sqrt1p": _sqrt1p_series,
+    "tanh": _tanh_series,
+    "gelu": _gelu_series,
+}
 
 MAX_SERIES_TERMS = 4096
 
 
-def _terms_for(rmax, max_terms=MAX_SERIES_TERMS):
+def _terms_for(rmax, name="exp", max_terms=MAX_SERIES_TERMS):
     rmax = Fraction(rmax)
     if rmax < 0:
         raise ValueError(f"rmax must be >= 0, got {rmax}")
-    n = max(24, int(rmax * rmax) + 24)
+    if name in ("log1p", "sqrt1p"):
+        # Need rmax^(n+1)/(1-rmax) <= 1e-18
+        n = 48 if rmax <= Fraction(1, 2) else 96
+    elif name == "tanh":
+        n = 32
+    else:
+        n = max(24, int(rmax * rmax) + 24)
     if n > max_terms:
         raise ValueError(
             f"series degree budget exceeded: rmax={float(rmax):.3g} requires n={n} > {max_terms}"
@@ -128,10 +229,34 @@ def certify_series(name, poly, a, b, nsub=32, nextra=16):
     for i in range(nsub):
         u, v = a + i * step, a + (i + 1) * step
         rmax = max(abs(u), abs(v))
-        scoeffs, rem = ser(rmax, _terms_for(rmax))
+        scoeffs, rem = ser(rmax, _terms_for(rmax, name=name))
         d = max(len(scoeffs), len(poly))
         diff = [(scoeffs[k] if k < len(scoeffs) else 0) - (poly[k] if k < len(poly) else 0)
                 for k in range(d)]
         lo, hi = hull(diff, rem, u, v, nextra=nextra)
         worst = max(worst, abs(lo), abs(hi))
     return worst
+
+
+def export_cert_json(name, poly, a, b, nsub=16, nextra=12):
+    """Return a deterministic SHA-256-fingerprinted Bernstein certificate dict."""
+    import hashlib
+    import json
+    import math
+    a_f, b_f = Fraction(a), Fraction(b)
+    bound = certify_series(name, poly, a_f, b_f, nsub=nsub, nextra=nextra)
+    bound_f64 = math.nextafter(math.nextafter(float(bound), math.inf), math.inf) if bound > 0 else 0.0
+    payload = {
+        "schema": "kernelforge.bernstein_cert/1.0",
+        "name": name,
+        "domain": [float(a_f), float(b_f)],
+        "degree": len(poly) - 1,
+        "poly_f64": [float(c) for c in poly],
+        "sup_bound": bound_f64,
+        "exact_bound": str(bound),
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    payload["sha256"] = digest
+    return payload
